@@ -1,0 +1,94 @@
+@base = http://localhost:5110/api/v1/productos
+# Reemplaza este id por uno real (copialo de la respuesta del listado o del POST)
+@id = 00000000-0000-0000-0000-000000000000
+
+### Health (liveness y readiness con PostgreSQL)
+GET http://localhost:5110/health/ready
+
+### Listar (por defecto: activos, pagina 1, 10 por pagina, orden por nombre)
+GET {{base}}
+Accept: application/json
+
+### Listar con filtros y orden
+GET {{base}}?busqueda=arroz&unidadMedida=Kilogramo&precioMinimo=1000&ordenarPor=Precio&direccion=desc&pagina=1&tamanoPagina=20
+Accept: application/json
+
+### Listar incluyendo inactivos
+GET {{base}}?estado=Todos
+
+### Obtener por id
+GET {{base}}/{{id}}
+Accept: application/json
+
+### Crear (201 + header Location)
+POST {{base}}
+Content-Type: application/json
+
+{
+  "nombre": "Fideos tallarin",
+  "descripcion": "Paquete de 500 g",
+  "marca": "Don Vicente",
+  "precio": 9500,
+  "stock": 200,
+  "unidadMedida": "Paquete"
+}
+
+### Crear con datos invalidos (400 con errores por campo)
+POST {{base}}
+Content-Type: application/json
+
+{
+  "nombre": "",
+  "marca": "X",
+  "precio": -5,
+  "stock": -1,
+  "unidadMedida": "Paquete"
+}
+
+### Crear con enum invalido (400, indica el campo)
+POST {{base}}
+Content-Type: application/json
+
+{
+  "nombre": "Prueba",
+  "marca": "X",
+  "precio": 5000,
+  "stock": 1,
+  "unidadMedida": "Kilo"
+}
+
+### Reemplazar (PUT)
+PUT {{base}}/{{id}}
+Content-Type: application/json
+
+{
+  "nombre": "Fideos tallarin",
+  "descripcion": "Paquete de 1 kg",
+  "marca": "Don Vicente",
+  "precio": 17500,
+  "stock": 150,
+  "unidadMedida": "Paquete"
+}
+
+### Actualizar parcialmente (PATCH)
+PATCH {{base}}/{{id}}
+Content-Type: application/json
+
+{
+  "precio": 16900,
+  "stock": 140
+}
+
+### Baja logica (204)
+DELETE {{base}}/{{id}}
+
+### Reactivar
+PUT {{base}}/{{id}}/estado
+Content-Type: application/json
+
+{
+  "estado": "Activo"
+}
+
+### Version no soportada (404 ProblemDetails)
+GET http://localhost:5110/api/v9/productos

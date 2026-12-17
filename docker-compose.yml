@@ -1,0 +1,34 @@
+# Opcional: PostgreSQL (y Seq para ver logs) en contenedores, si no los tienes instalados localmente.
+# Uso: copia .env.example a .env, define POSTGRES_PASSWORD y ejecuta: docker compose up -d
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: crudproductos-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-CrudProductosDb}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configurar POSTGRES_PASSWORD en .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-CrudProductosDb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  seq:
+    image: datalust/seq:2024.3
+    container_name: crudproductos-seq
+    profiles: ["logs"]
+    environment:
+      ACCEPT_EULA: "Y"
+    ports:
+      - "${SEQ_PORT:-5341}:80"
+    volumes:
+      - seq_data:/data
+
+volumes:
+  postgres_data:
+  seq_data:

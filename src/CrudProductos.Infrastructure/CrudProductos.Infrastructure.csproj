@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Detalles tecnicos: EF Core + PostgreSQL. Implementa los puertos de Domain y Application. -->
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CrudProductos.Application\CrudProductos.Application.csproj" />
+  </ItemGroup>
+</Project>

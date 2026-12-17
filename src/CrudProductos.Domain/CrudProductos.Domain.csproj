@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Nucleo: entidades, reglas de negocio y errores de dominio. SIN dependencias de paquetes ni de otros proyectos. -->
+</Project>
