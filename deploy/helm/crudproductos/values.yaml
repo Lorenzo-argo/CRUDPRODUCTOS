@@ -1,0 +1,164 @@
+# =============================================================================
+#  Valores por defecto del chart crudproductos.
+#  Todo lo que cambia entre ambientes vive aqui (o en un values-<ambiente>.yaml);
+#  las plantillas no contienen valores fijos.
+# =============================================================================
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# -----------------------------------------------------------------------------
+# Secretos. Recomendado: crearlos FUERA del chart y referenciarlos con
+# existingSecret (el script scripts/deploy-minikube.ps1 lo hace por ti).
+# Claves esperadas en el Secret: db-password, seq-admin-password
+# -----------------------------------------------------------------------------
+secrets:
+  existingSecret: ""
+  # Solo se usan si existingSecret esta vacio (por ejemplo, en CI con --set).
+  dbPassword: ""
+  seqAdminPassword: ""
+
+# -----------------------------------------------------------------------------
+# API (.NET 10)
+# -----------------------------------------------------------------------------
+api:
+  replicaCount: 2
+
+  image:
+    repository: crudproductos-api
+    # Vacio = usa appVersion del Chart.yaml (version semantica de la app).
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  containerPort: 8080
+
+  service:
+    type: ClusterIP
+    port: 80
+    # Solo para type: NodePort. Vacio = Kubernetes asigna uno.
+    nodePort: ""
+
+  # Configuracion no sensible -> ConfigMap -> variables de entorno de la app.
+  config:
+    environment: Production
+    # Nivel minimo de Serilog: Debug | Information | Warning | Error.
+    # (Microsoft.AspNetCore y EF Core quedan en Warning segun appsettings.json.)
+    logLevel: Information
+    openApi: true
+    migrateOnStartup: true
+    seedSampleData: true
+    # Entre comillas a proposito: Helm convierte los enteros grandes a notacion
+    # cientifica (5e+07) y .NET no podria leerlos.
+    producto:
+      precioMinimo: "1000"
+      precioMaximo: "50000000"
+      stockMaximo: "1000000"
+  # Variables extra (no sensibles) que se agregan al ConfigMap tal cual.
+  extraEnv: {}
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+
+  probes:
+    startup:
+      path: /health/live
+      periodSeconds: 5
+      failureThreshold: 24
+    liveness:
+      path: /health/live
+      periodSeconds: 15
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readiness:
+      path: /health/ready
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1654
+    runAsGroup: 1654
+    fsGroup: 1654
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# -----------------------------------------------------------------------------
+# Base de datos. Con postgres.enabled=true el chart levanta su propio PostgreSQL;
+# con false, indica el host de una base externa en database.host.
+# -----------------------------------------------------------------------------
+database:
+  name: CrudProductosDb
+  user: crudproductos
+  host: ""
+  port: 5432
+
+postgres:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "17-alpine"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# -----------------------------------------------------------------------------
+# Seq (logs estructurados). Con enabled=false puedes apuntar a un Seq externo
+# con seq.externalUrl, o dejarlo vacio para no enviar logs a Seq.
+# -----------------------------------------------------------------------------
+seq:
+  enabled: true
+  externalUrl: ""
+  image:
+    repository: datalust/seq
+    tag: "2025.2"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    uiPort: 80
+    ingestionPort: 5341
+    uiNodePort: ""
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+# Imagen usada por 'helm test' para verificar la API.
+tests:
+  image: busybox:1.37

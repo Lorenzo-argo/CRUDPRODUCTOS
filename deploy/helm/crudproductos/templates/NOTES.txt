@@ -1,0 +1,26 @@
+CRUDPRODUCTOS {{ .Chart.AppVersion }} desplegado en el namespace "{{ .Release.Namespace }}".
+
+{{- $api := include "crudproductos.componentName" (dict "ctx" $ "component" "api") }}
+{{- $seq := include "crudproductos.componentName" (dict "ctx" $ "component" "seq") }}
+
+1. Estado:
+     kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+     helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+2. API (Swagger en /swagger):
+{{- if eq .Values.api.service.type "NodePort" }}
+     minikube service {{ $api }} -n {{ .Release.Namespace }} --url
+{{- else }}
+     kubectl port-forward svc/{{ $api }} 8080:{{ .Values.api.service.port }} -n {{ .Release.Namespace }}
+     -> http://localhost:8080/swagger
+{{- end }}
+{{- if .Values.seq.enabled }}
+
+3. Seq (usuario admin, contrasena en el Secret {{ include "crudproductos.secretName" . }}):
+{{- if eq .Values.seq.service.type "NodePort" }}
+     minikube service {{ $seq }} -n {{ .Release.Namespace }} --url
+{{- else }}
+     kubectl port-forward svc/{{ $seq }} 8081:{{ .Values.seq.service.uiPort }} -n {{ .Release.Namespace }}
+     -> http://localhost:8081
+{{- end }}
+{{- end }}

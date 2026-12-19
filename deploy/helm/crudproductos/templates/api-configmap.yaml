@@ -1,0 +1,30 @@
+{{- /* Configuracion NO sensible de la API. ASP.NET Core la lee como variables de
+       entorno: el doble guion bajo (__) equivale a ':' en appsettings.json. */ -}}
+{{- $cfg := .Values.api.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "crudproductos.componentName" (dict "ctx" $ "component" "api") }}
+  labels:
+    {{- include "crudproductos.labels" (dict "ctx" $ "component" "api") | nindent 4 }}
+data:
+  ASPNETCORE_ENVIRONMENT: {{ $cfg.environment | quote }}
+  ASPNETCORE_HTTP_PORTS: {{ .Values.api.containerPort | quote }}
+  # Logs (Serilog) y destino Seq
+  Serilog__MinimumLevel__Default: {{ $cfg.logLevel | quote }}
+  Seq__Url: {{ include "crudproductos.seqUrl" . | quote }}
+  # Comportamiento de la app
+  OpenApi__Habilitado: {{ $cfg.openApi | quote }}
+  BaseDeDatos__AplicarMigracionesAlIniciar: {{ $cfg.migrateOnStartup | quote }}
+  BaseDeDatos__CargarDatosDeEjemplo: {{ $cfg.seedSampleData | quote }}
+  ProductoSettings__PrecioMinimo: {{ $cfg.producto.precioMinimo | toString | quote }}
+  ProductoSettings__PrecioMaximo: {{ $cfg.producto.precioMaximo | toString | quote }}
+  ProductoSettings__StockMaximo: {{ $cfg.producto.stockMaximo | toString | quote }}
+  # Datos de conexion (la contrasena va en el Secret)
+  DB_HOST: {{ include "crudproductos.dbHost" . | quote }}
+  DB_PORT: {{ .Values.database.port | quote }}
+  DB_NAME: {{ .Values.database.name | quote }}
+  DB_USER: {{ .Values.database.user | quote }}
+  {{- range $clave, $valor := .Values.api.extraEnv }}
+  {{ $clave }}: {{ $valor | quote }}
+  {{- end }}

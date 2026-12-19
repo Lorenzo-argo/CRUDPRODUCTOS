@@ -1,0 +1,9 @@
+{{- if .Values.seq.enabled }}
+{{- include "crudproductos.service" (dict
+      "ctx" $
+      "component" "seq"
+      "type" .Values.seq.service.type
+      "ports" (list
+        (dict "name" "ui" "port" .Values.seq.service.uiPort "targetPort" "ui" "nodePort" .Values.seq.service.uiNodePort)
+        (dict "name" "ingestion" "port" .Values.seq.service.ingestionPort "targetPort" "ingestion" "nodePort" ""))) }}
+{{- end }}

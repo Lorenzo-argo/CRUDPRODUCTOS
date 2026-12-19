@@ -1,0 +1,61 @@
+{{- if .Values.seq.enabled }}
+{{- $component := dict "ctx" $ "component" "seq" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "crudproductos.componentName" $component }}
+  labels:
+    {{- include "crudproductos.labels" $component | nindent 4 }}
+spec:
+  replicas: 1
+  # Recreate: el volumen es ReadWriteOnce y Seq no admite dos instancias sobre los mismos datos.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "crudproductos.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "crudproductos.labels" $component | nindent 8 }}
+    spec:
+      containers:
+        - name: seq
+          image: {{ include "crudproductos.image" (dict "image" .Values.seq.image "default" "2025.2") }}
+          imagePullPolicy: {{ .Values.seq.image.pullPolicy }}
+          env:
+            - name: ACCEPT_EULA
+              value: "Y"
+            # Contrasena inicial del usuario admin (solo se aplica la primera vez que arranca).
+            - name: SEQ_FIRSTRUN_ADMINPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "crudproductos.secretName" . }}
+                  key: seq-admin-password
+          ports:
+            - name: ui
+              containerPort: 80
+              protocol: TCP
+            - name: ingestion
+              containerPort: 5341
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: ingestion
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: ui
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.seq.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "crudproductos.componentName" $component }}-data
+{{- end }}

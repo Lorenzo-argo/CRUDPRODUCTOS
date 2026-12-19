@@ -1,0 +1,25 @@
+# Todo lo que no hace falta para compilar queda fuera del contexto de build:
+# builds mas rapidos y sin filtrar secretos ni artefactos locales en la imagen.
+**/bin/
+**/obj/
+**/TestResults/
+**/*.user
+**/.vs/
+**/.vscode/
+**/.idea/
+**/secrets.json
+**/appsettings.Development.json
+**/Properties/launchSettings.json
+
+.git/
+.github/
+.env
+.env.*
+!.env.example
+
+deploy/
+scripts/
+database/
+docker-compose*.yml
+Dockerfile*
+*.md

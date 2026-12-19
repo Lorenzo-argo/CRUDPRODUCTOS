@@ -22,7 +22,10 @@ public static partial class SerilogExtensions
 
     public static IHostBuilder AgregarObservabilidadSerilog(this IHostBuilder host)
     {
-        var version = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "1.0.0";
+        // Version semantica (la que define Directory.Build.props o el tag git en el pipeline), sin el hash del commit.
+        var version = (Assembly.GetEntryAssembly()?
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
+            .Split('+')[0];
 
         return host.UseSerilog((context, services, loggerConfig) =>
         {
@@ -74,14 +77,18 @@ public static partial class SerilogExtensions
         {
             options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} respondio {StatusCode} en {Elapsed:0.0} ms";
 
+            // Information = peticion correcta, Warning = error del cliente (4xx),
+            // Error = fallo del servidor (5xx). Las sondas de Kubernetes (/health) llegan cada pocos
+            // segundos: Debug si responden bien y Warning si fallan (el detalle lo registra el health check).
             options.GetLevel = (httpContext, _, ex) =>
             {
-                if (ex is not null || httpContext.Response.StatusCode >= 500)
-                    return LogEventLevel.Error;
-                if (httpContext.Response.StatusCode >= 400)
-                    return LogEventLevel.Warning;
+                var status = httpContext.Response.StatusCode;
                 if (httpContext.Request.Path.StartsWithSegments("/health"))
-                    return LogEventLevel.Debug;
+                    return status >= 500 ? LogEventLevel.Warning : LogEventLevel.Debug;
+                if (ex is not null || status >= 500)
+                    return LogEventLevel.Error;
+                if (status >= 400)
+                    return LogEventLevel.Warning;
                 return LogEventLevel.Information;
             };
 

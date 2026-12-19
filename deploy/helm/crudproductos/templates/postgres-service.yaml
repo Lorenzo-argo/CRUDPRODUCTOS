@@ -1,0 +1,8 @@
+{{- /* Headless: identidad de red estable para el StatefulSet; el DNS resuelve directo al pod. */ -}}
+{{- if .Values.postgres.enabled }}
+{{- include "crudproductos.service" (dict
+      "ctx" $
+      "component" "postgres"
+      "headless" true
+      "ports" (list (dict "name" "postgres" "port" .Values.database.port "targetPort" "postgres"))) }}
+{{- end }}

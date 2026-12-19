@@ -8,4 +8,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Version semantica unica del producto. El pipeline la sobrescribe con el tag git (v1.2.3) via -p:Version=. -->
+    <Version>1.1.0</Version>
+    <!-- Restore reproducible: packages.lock.json versionado y restore en modo locked en CI y Docker. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
 </Project>

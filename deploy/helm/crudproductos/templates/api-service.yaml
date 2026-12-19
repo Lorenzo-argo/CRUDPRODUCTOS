@@ -1,0 +1,5 @@
+{{- include "crudproductos.service" (dict
+      "ctx" $
+      "component" "api"
+      "type" .Values.api.service.type
+      "ports" (list (dict "name" "http" "port" .Values.api.service.port "targetPort" "http" "nodePort" .Values.api.service.nodePort))) }}

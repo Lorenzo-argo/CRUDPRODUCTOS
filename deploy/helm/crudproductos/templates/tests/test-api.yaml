@@ -1,0 +1,29 @@
+{{- /* helm test <release>: comprueba que la API responde y que su base de datos esta lista. */ -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "crudproductos.componentName" (dict "ctx" $ "component" "test") }}
+  labels:
+    {{- include "crudproductos.labels" (dict "ctx" $ "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+  containers:
+    - name: smoke-test
+      image: {{ .Values.tests.image }}
+      command: ["sh", "-c"]
+      args:
+        - |
+          set -e
+          base="http://{{ include "crudproductos.componentName" (dict "ctx" $ "component" "api") }}:{{ .Values.api.service.port }}"
+          echo "GET $base/health/ready"; wget -qO- "$base/health/ready"; echo
+          echo "GET $base/api/v1/productos"; wget -qO- "$base/api/v1/productos?tamanoPagina=1"; echo
+      resources:
+        limits:
+          cpu: 100m
+          memory: 32Mi

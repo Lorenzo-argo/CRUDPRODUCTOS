@@ -1,0 +1,3 @@
+{{- if .Values.seq.enabled }}
+{{- include "crudproductos.pvc" (dict "ctx" $ "component" "seq" "persistence" .Values.seq.persistence) }}
+{{- end }}

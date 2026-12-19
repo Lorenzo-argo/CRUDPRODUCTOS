@@ -58,7 +58,9 @@ internal sealed class CrearProductoCommandHandler(
         repository.Agregar(producto);
         await unitOfWork.SaveChangesAsync(ct);
 
-        logger.LogInformation("Producto {ProductoId} creado", producto.Id);
+        logger.LogInformation(
+            "Producto {ProductoId} creado: {Nombre} ({Marca}), precio {Precio}, stock {Stock} {UnidadMedida}",
+            producto.Id, producto.Nombre, producto.Marca, producto.Precio, producto.Stock, producto.UnidadMedida);
         return producto.ToResponse();
     }
 }

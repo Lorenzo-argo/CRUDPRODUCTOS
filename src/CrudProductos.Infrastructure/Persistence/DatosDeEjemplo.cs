@@ -1,15 +1,38 @@
 using CrudProductos.Domain.Productos;
 using Microsoft.EntityFrameworkCore;
 
+
 namespace CrudProductos.Infrastructure.Persistence;
 
-/// <summary>Datos de ejemplo para desarrollo local. Solo se cargan si la tabla esta vacia.</summary>
+/// <summary>
+/// Datos de ejemplo para desarrollo local. Solo se cargan si la tabla esta vacia.
+/// Es seguro con varias replicas: un advisory lock de PostgreSQL hace que solo una instancia
+/// compruebe e inserte a la vez; las demas ven la tabla con datos y no hacen nada.
+/// </summary>
 internal static class DatosDeEjemplo
 {
-    public static async Task CargarAsync(ProductosDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    private const long ClaveLockDatosDeEjemplo = 7_310_482_901;
+
+    public static Task<int> CargarAsync(ProductosDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        // Con EnableRetryOnFailure, las transacciones explicitas deben ir dentro de la estrategia de ejecucion.
+        var estrategia = db.Database.CreateExecutionStrategy();
+        return estrategia.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ClaveLockDatosDeEjemplo})", ct);
+
+            var insertados = await InsertarSiEstaVaciaAsync(db, timeProvider, ct);
+            await transaccion.CommitAsync(ct);
+            return insertados;
+        });
+    }
+
+    private static async Task<int> InsertarSiEstaVaciaAsync(ProductosDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         if (await db.Productos.AnyAsync(ct))
-            return;
+            return 0;
 
         var ahora = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -30,5 +53,6 @@ internal static class DatosDeEjemplo
 
         db.Productos.AddRange(productos);
         await db.SaveChangesAsync(ct);
+        return datos.Length;
     }
 }

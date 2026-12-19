@@ -1,0 +1,17 @@
+# Ajustes para Minikube: la imagen de la API se construye dentro del cluster
+# (no se descarga de un registro) y los servicios se exponen por NodePort.
+secrets:
+  existingSecret: crudproductos-secrets
+
+api:
+  replicaCount: 2
+  image:
+    pullPolicy: Never
+  service:
+    type: NodePort
+    nodePort: 30080
+
+seq:
+  service:
+    type: NodePort
+    uiNodePort: 30341

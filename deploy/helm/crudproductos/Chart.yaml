@@ -1,0 +1,15 @@
+apiVersion: v2
+name: crudproductos
+description: API REST CRUD de productos (.NET 10) con PostgreSQL y Seq para logs estructurados.
+type: application
+# Version del chart (cambia cuando cambian las plantillas).
+version: 1.1.0
+# Version de la aplicacion: es el tag por defecto de la imagen de la API.
+appVersion: "1.1.0"
+keywords:
+  - dotnet
+  - postgresql
+  - seq
+  - serilog
+maintainers:
+  - name: CRUDPRODUCTOS

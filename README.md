@@ -1,6 +1,6 @@
 # CRUDPRODUCTOS
 
-API REST para el CRUD de productos, construida con **.NET 10**, **Minimal APIs**, **Clean Architecture**, **CQRS** (mediador propio `ISender`), **EF Core + PostgreSQL**, **FluentValidation**, **versionado de API**, **OpenAPI + Swagger UI** y **Serilog**.
+API REST para el CRUD de productos, construida con **.NET 10**, **Minimal APIs**, **Clean Architecture**, **CQRS** (mediador propio `ISender`), **EF Core + PostgreSQL**, **FluentValidation**, **versionado de API**, **OpenAPI + Swagger UI**, **Serilog + Seq**, **Docker multistage** y **Kubernetes con Helm**.
 
 Toma como base el proyecto ABMPRODUCTOS (mismos estándares de capas, mediador, behaviors, Serilog y PostgreSQL) y lo mejora en rutas, versionado, documentación, manejo de errores y separación de responsabilidades.
 
@@ -19,7 +19,7 @@ Crea una base vacía llamada `CrudProductosDb` (con pgAdmin o `psql`):
 CREATE DATABASE "CrudProductosDb";
 ```
 
-> **Opcional con Docker:** copia `.env.example` a `.env`, define `POSTGRES_PASSWORD` y ejecuta `docker compose up -d`. La base se crea sola.
+> **Opcional con Docker:** copia `.env.example` a `.env`, define `POSTGRES_PASSWORD` y `SEQ_ADMIN_PASSWORD` y ejecuta `docker compose up -d postgres seq`. La base se crea sola (usuario y base según `.env`).
 
 ### Paso 2 — Connection string (sin guardar contraseñas en el repositorio)
 Desde la carpeta `src/CrudProductos.Api`:
@@ -57,9 +57,149 @@ En modo Development la API:
 dotnet test
 ```
 
+> Las secciones 2 a 5 explican cómo correr la API en contenedores, en Kubernetes y en el pipeline.
+
 ---
 
-## 2. Tabla `Productos`
+## 2. Contenedor Docker
+
+La imagen se construye con un **Dockerfile multistage** (`restore → build → test → publish → final`):
+
+| Aspecto | Cómo se resuelve |
+|---|---|
+| Imagen liviana | Runtime `aspnet:10.0-noble-chiseled-extra`: sin shell ni gestor de paquetes, solo la app publicada. Incluye ICU porque la app usa la cultura `es` (con la variante sin ICU la API no arranca). |
+| Seguridad | Corre como usuario no root (UID 1654). En Kubernetes, además, con el sistema de archivos de solo lectura. |
+| Reproducible | `packages.lock.json` versionados y `dotnet restore --locked-mode`. La cache de NuGet solo se invalida cuando cambian los `.csproj`. |
+| Sin hardcode | La versión entra por `--build-arg VERSION` y toda la configuración por variables de entorno. `.dockerignore` deja fuera `appsettings.Development.json`, secretos, `bin/` y `obj/`. |
+
+```powershell
+docker build -t crudproductos-api:1.1.0 --build-arg VERSION=1.1.0 .
+docker build --target test .          # ejecuta las pruebas dentro del build
+```
+
+**Todo junto con Docker Compose** (API + PostgreSQL + Seq):
+
+```powershell
+copy .env.example .env        # completa POSTGRES_PASSWORD y SEQ_ADMIN_PASSWORD
+docker compose up -d --build
+```
+
+* API: http://localhost:8080/swagger
+* Seq: http://localhost:5341 (usuario `admin`)
+
+> Si ya tienes PostgreSQL instalado en el puerto 5432, cambia `POSTGRES_PORT` en `.env` (por ejemplo, a 5433).
+
+---
+
+## 3. Kubernetes con Helm (Minikube)
+
+### Requisitos
+* [Minikube](https://minikube.sigs.k8s.io/docs/start/), [kubectl](https://kubernetes.io/docs/tasks/tools/) y [Helm 3](https://helm.sh/docs/intro/install/). En Windows: `winget install Kubernetes.minikube Kubernetes.kubectl Helm.Helm`
+* Un driver para Minikube (Docker Desktop o Hyper-V)
+
+### Deploy automatizado
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy-minikube.ps1
+```
+
+(En Linux, macOS o CI: `./scripts/deploy-minikube.sh`.)
+
+El script:
+1. Arranca Minikube si no está corriendo.
+2. Construye la imagen **dentro de Minikube**, así que no hace falta un registro.
+3. Crea el Secret `crudproductos-secrets` con contraseñas aleatorias, **fuera del chart y fuera de la app**. Solo la primera vez.
+4. Ejecuta `helm upgrade --install --wait` y luego `helm test`.
+
+Para acceder:
+```powershell
+minikube service crudproductos-api -n crudproductos --url    # agrega /swagger
+minikube service crudproductos-seq -n crudproductos --url    # Seq, usuario admin
+```
+Con el driver Docker en Windows, ese comando deja la terminal abierta mientras dure el túnel. Alternativa: `kubectl port-forward svc/crudproductos-api 8080:80 -n crudproductos`.
+
+Para eliminar todo: `.\scripts\deploy-minikube.ps1 -Eliminar`.
+
+### Qué despliega el chart (`deploy/helm/crudproductos`)
+
+| Recurso | Detalle |
+|---|---|
+| **API** – Deployment | 2 réplicas, RollingUpdate sin caída (`maxUnavailable: 0`), probes `startup`/`liveness` (`/health/live`) y `readiness` (`/health/ready`, comprueba PostgreSQL). Requests y limits de CPU y memoria, no root, filesystem de solo lectura. Un initContainer espera a PostgreSQL. |
+| **API** – Service | ClusterIP por defecto; NodePort 30080 en Minikube. |
+| **API** – ConfigMap | Toda la configuración no sensible: ambiente, nivel de log, URL de Seq, migraciones, límites de precio y stock, host y usuario de la base. |
+| **Secret** | `db-password` y `seq-admin-password`. La connection string se arma en el pod (`$(DB_PASSWORD)`), así que la contraseña nunca está en el ConfigMap ni en el repositorio. |
+| **PostgreSQL** – StatefulSet + Service headless | Volumen persistente propio (`volumeClaimTemplates`). |
+| **Seq** – Deployment + Service + PVC | Interfaz en el puerto 80 (NodePort 30341 en Minikube) e ingesta en el 5341. |
+| **helm test** | Pod que llama a `/health/ready` y a `GET /api/v1/productos`. |
+
+**Plantillas reutilizables** (`templates/_helpers.tpl`): nombres, etiquetas estándar `app.kubernetes.io/*`, referencia de imagen y un **Service** y un **PVC** genéricos que usan la API, PostgreSQL y Seq. Si cambia la configuración, el `checksum/config` del Deployment reinicia los pods automáticamente.
+
+**values.yaml** concentra todo lo que cambia entre ambientes; `values-minikube.yaml` solo sobrescribe lo propio de Minikube. Ejemplos:
+```powershell
+helm upgrade crudproductos deploy/helm/crudproductos -n crudproductos --reuse-values --set api.replicaCount=3
+helm upgrade crudproductos deploy/helm/crudproductos -n crudproductos --reuse-values --set api.config.logLevel=Debug
+# Base de datos externa en lugar del PostgreSQL del chart:
+#   --set postgres.enabled=false --set database.host=mi-servidor
+```
+
+Varias réplicas arrancan a la vez sin conflicto: EF Core toma un lock en la base durante las migraciones, y la carga de datos de ejemplo usa un *advisory lock* de PostgreSQL.
+
+---
+
+## 4. Logs estructurados: Serilog + Seq
+
+**Propiedades en cada evento:** `Servicio`, `Version`, `EnvironmentName`, `MachineName`, `CorrelationId` (header `X-Correlation-Id`), `RequestPath` y `SourceContext`. En Kubernetes se agregan `KubernetesNamespace`, `KubernetesPod` y `KubernetesNode`, que llegan por la Downward API sin tocar código. Los mensajes usan plantillas con propiedades (`Producto {ProductoId} creado: {Nombre} ({Marca})...`), no texto concatenado.
+
+**Niveles:**
+
+| Nivel | Cuándo | Ejemplos |
+|---|---|---|
+| `Debug` | Detalle técnico; no se emite con el nivel por defecto | Caso de uso completado, sondas `/health` exitosas |
+| `Information` | Operación correcta y eventos del ciclo de vida | `HTTP GET ... respondio 200`, `Producto ... creado`, `Migraciones aplicadas` |
+| `Warning` | Algo esperado salió mal o puede empeorar | 400, 404, 409, errores de negocio, caso de uso lento (>500 ms), reintento por fallo transitorio de la base, sonda fallida |
+| `Error` | Fallo del servidor que requiere atención | 500 no controlado, 503 base de datos caída (una sola vez por petición, con `traceId`) |
+| `Fatal` | La API no puede arrancar | Falta la connection string, migración fallida |
+
+Un error genera un solo log: los eventos internos de EF Core que duplicarían el error bajan a `Debug`, porque el `GlobalExceptionHandler` ya lo registra. El nivel se cambia sin recompilar, con `api.config.logLevel` (Helm) o `Serilog__MinimumLevel__Default` (variable de entorno).
+
+**Ver los logs en Seq** (en Minikube: `minikube service crudproductos-seq -n crudproductos --url`):
+
+* Usuario `admin`. La contraseña está en el Secret:
+  ```powershell
+  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl get secret crudproductos-secrets -n crudproductos -o jsonpath='{.data.seq-admin-password}')))
+  ```
+  En el primer ingreso, Seq pide cambiarla.
+* Consultas útiles:
+  * `@Level = 'Warning' or @Level = 'Error'`
+  * `Servicio = 'CrudProductos.Api' and StatusCode >= 400`
+  * `ProductoId = '...'` (todo lo que pasó con un producto)
+  * `CorrelationId = '...'` (una petición de punta a punta)
+  * `KubernetesPod like 'crudproductos-api-%'` (comparar réplicas)
+
+En local (Visual Studio), `appsettings.Development.json` envía a `http://localhost:5341`: levanta Seq con `docker compose up -d seq`.
+
+---
+
+## 5. CI/CD y versionado
+
+Pipeline de GitHub Actions en `.github/workflows/ci-cd.yml`, que se ejecuta en cada push y pull request:
+
+| Job | Qué hace |
+|---|---|
+| `build-test` | `dotnet restore --locked-mode` → `build` → `test`. Publica los resultados de las pruebas (`.trx`). |
+| `helm` | `helm lint --strict` y validación de los manifiestos generados con `kubeconform` (Kubernetes 1.31). |
+| `docker` | Construye la imagen multistage. Con un tag `vX.Y.Z` la publica en `ghcr.io/<usuario>/crudproductos-api` con los tags `X.Y.Z`, `X.Y` y `sha`. |
+| `deploy-minikube` | **Deploy automatizado** en un Minikube efímero del runner, con el mismo script que en local. Después corre `helm test` y una prueba de humo del CRUD. |
+
+**Versionado semántico:** la versión vive en `Directory.Build.props` (`<Version>`), y `Chart.yaml` tiene `appVersion` (tag de la imagen) y `version` (el chart). Para publicar una versión:
+1. Sube la versión en los tres lugares y anota los cambios en `CHANGELOG.md`.
+2. `git tag v1.2.0 && git push origin v1.2.0`. El pipeline falla si el tag no coincide con `appVersion`.
+
+La versión aparece en la propiedad `Version` de cada log y en la etiqueta `org.opencontainers.image.version` de la imagen.
+
+---
+
+## 6. Tabla `Productos`
 
 | Columna | Tipo | Regla |
 |---|---|---|
@@ -78,7 +218,7 @@ Las reglas se aplican en tres niveles: validación de entrada (FluentValidation)
 
 ---
 
-## 3. Endpoints (v1)
+## 7. Endpoints (v1)
 
 Base: `/api/v1/productos`
 
@@ -100,7 +240,7 @@ Ejemplos listos para usar en `src/CrudProductos.Api/CrudProductos.http` (Visual 
 
 ---
 
-## 4. Mejoras respecto de ABMPRODUCTOS
+## 8. Mejoras respecto de ABMPRODUCTOS
 
 ### Rutas semánticas y verbos HTTP
 * Ruta estándar `/api/v1/productos` (antes `/v1/api/productos`): sustantivo en plural, sin verbos en la URL.
@@ -152,15 +292,20 @@ Ejemplos listos para usar en `src/CrudProductos.Api/CrudProductos.http` (Visual 
 
 ---
 
-## 5. Estructura
+## 9. Estructura
 
 ```
 CRUDPRODUCTOS/
 ├── CRUDPRODUCTOS.sln
-├── Directory.Build.props          # net10.0, nullable, documentación XML
+├── Directory.Build.props          # net10.0, version de la app, lock files
 ├── Directory.Packages.props       # versiones centralizadas de NuGet
-├── docker-compose.yml             # PostgreSQL (y Seq opcional) para desarrollo
-├── database/                      # script SQL equivalente a la migración + consultas
+├── Dockerfile / .dockerignore     # imagen multistage chiseled, no root
+├── docker-compose.yml             # API + PostgreSQL + Seq (config desde .env)
+├── CHANGELOG.md
+├── .github/workflows/ci-cd.yml    # restore/build/test, helm lint, docker, deploy a Minikube
+├── deploy/helm/crudproductos/     # chart: values.yaml, values-minikube.yaml, templates/
+├── scripts/                       # deploy-minikube.ps1 / deploy-minikube.sh
+├── database/                      # script SQL equivalente a la migracion + consultas
 ├── src/
 │   ├── CrudProductos.Domain/          # Producto, enums, errores, Resultado, puertos
 │   ├── CrudProductos.Application/     # Commands, Queries, validadores, ISender, behaviors
@@ -172,7 +317,7 @@ CRUDPRODUCTOS/
 
 ---
 
-## 6. Configuración
+## 10. Configuración
 
 | Clave | Por defecto | Descripción |
 |---|---|---|
@@ -182,7 +327,9 @@ CRUDPRODUCTOS/
 | `OpenApi:Habilitado` | `true` en Development | Expone `/openapi/v1.json` y `/swagger` |
 | `ProductoSettings:PrecioMinimo` / `PrecioMaximo` | 1000 / 50.000.000 | Rango de precio permitido |
 | `ProductoSettings:StockMaximo` | 1.000.000 | Stock máximo permitido |
-| `Seq:Url` | vacío | Si se define, envía los logs a Seq (`docker compose --profile logs up -d`) |
+| `Serilog:MinimumLevel:Default` | `Information` | Nivel mínimo de log (`Debug`, `Information`, `Warning`, `Error`) |
+| `Seq:Url` | vacío | Si se define, envía los logs a Seq (`docker compose up -d seq` en local; automático en Kubernetes) |
+| `Seq:ApiKey` | vacío | API key de ingesta, si Seq la exige |
 
 ### Nuevas migraciones
 ```powershell
